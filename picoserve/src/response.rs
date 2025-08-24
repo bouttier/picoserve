@@ -589,6 +589,46 @@ impl<W: Write> ResponseWriter for ResponseStream<W> {
     }
 }
 
+pub struct HeadersChainWriter<W: ResponseWriter, H: HeadersIter> {
+    writer: W,
+    headers: H,
+}
+
+impl<W: ResponseWriter, H: HeadersIter> HeadersChainWriter<W, H> {
+    pub fn new(writer: W, headers: H) -> Self {
+        HeadersChainWriter { writer, headers }
+    }
+}
+
+impl<W: ResponseWriter, H: HeadersIter> ResponseWriter for HeadersChainWriter<W, H> {
+    type Error = W::Error;
+
+    async fn write_response<
+        R: embedded_io_async::Read<Error = Self::Error>,
+        HH: HeadersIter,
+        B: Body,
+    >(
+        self,
+        connection: Connection<'_, R>,
+        Response {
+            status_code,
+            headers,
+            body,
+        }: Response<HH, B>,
+    ) -> Result<ResponseSent, Self::Error> {
+        self.writer
+            .write_response(
+                connection,
+                Response {
+                    status_code,
+                    headers: HeadersChain(headers, self.headers),
+                    body,
+                },
+            )
+            .await
+    }
+}
+
 /// Trait for generating responses.
 ///
 /// Types that implement IntoResponse can be returned from handlers.
